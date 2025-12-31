@@ -1,0 +1,251 @@
+================================================================================
+  PIPELINE VTK WASM PARA PREPARAÇÃO DE DADOS POTREE
+================================================================================
+
+INÍCIO RÁPIDO:
+
+  1. Teste o setup:
+     $ npm test
+
+  2. Execute o pipeline principal:
+     $ npm run pipeline
+
+  3. Veja os resultados:
+     $ ls -la output.*
+
+
+ARQUIVOS CRIADOS:
+
+Scripts JavaScript (.mjs):
+  • vtk-pipeline-to-potree.mjs    - Pipeline completo principal
+  • vtk-pipeline-with-colors.mjs  - Exemplo com cores procedurais
+  • vtk-to-json.mjs               - Exportação para JSON
+  • batch-process.mjs             - Processamento em lote
+  • test-vtk-setup.mjs            - Verificação de ambiente
+
+Documentação:
+  • README-PIPELINE.md            - Documentação técnica completa
+  • INICIO-RAPIDO.md              - Guia rápido de início
+  • INDEX.md                      - Índice de todos os scripts
+  • LEIA-ME.txt                   - Este arquivo
+
+Configuração:
+  • package.json                  - Scripts npm e configuração
+  • viewer-template.html          - Template de visualizador web
+
+Exemplo:
+  • input.ply                     - Arquivo PLY de exemplo (cubo)
+
+
+COMANDOS DISPONÍVEIS:
+
+  npm test          - Verifica se tudo está configurado corretamente
+  npm run pipeline  - Executa pipeline principal (gera output.vtp e output.ply)
+  npm run colors    - Gera esfera colorida (colored-sphere.vtp e .ply)
+  npm run json      - Exporta dados para JSON
+  npm run batch     - Processa todos arquivos PLY do diretório
+  npm run clean     - Remove arquivos gerados
+
+
+ESTRUTURA DO PIPELINE:
+
+  1. INICIALIZAÇÃO
+     ↓ Carrega VTK WebAssembly (vtkWebAssembly.mjs)
+     ↓ Inicializa com await vtk()
+
+  2. CRIAÇÃO/LEITURA DE GEOMETRIA
+     ↓ Modo PROCEDURAL: vtkSphereSource
+     ↓ Modo PLY_FILE: vtkPLYReader
+
+  3. FILTROS VTK
+     ↓ vtkCleanPolyData - Remove duplicatas
+     ↓ vtkSmoothPolyDataFilter - Suavização
+     ↓ vtkPolyDataNormals - Cálculo de normais
+
+  4. EXTRAÇÃO DE DADOS (vtkPolyDataToPotree)
+     ↓ Pontos XYZ → Float32Array
+     ↓ Cores RGB → Uint8Array
+     ↓ Normais → Float32Array
+     ↓ Outros atributos
+
+  5. SALVAMENTO
+     ↓ VTP (vtkXMLPolyDataWriter)
+     ↓ PLY (vtkPLYWriter)
+     ↓ JSON (opcional)
+
+
+PRÓXIMOS PASSOS PARA POTREE:
+
+  Opção A: PotreeConverter (recomendado)
+    $ PotreeConverter output.ply -o potree_output -p index
+
+  Opção B: Usar dados extraídos
+    - Execute: npm run json
+    - Use potree-format.json como base
+    - Implemente conversão customizada
+
+  Opção C: Visualizador web
+    - Abra viewer-template.html no navegador
+    - Carregue potree-format.json ou vtk-data-full.json
+
+
+VISUALIZAÇÃO DOS RESULTADOS:
+
+  ParaView:
+    $ paraview output.vtp
+
+  CloudCompare:
+    $ cloudcompare output.ply
+
+  Navegador web:
+    $ python -m http.server 8000
+    Abra: http://localhost:8000/viewer-template.html
+    Carregue: potree-format.json
+
+
+CARACTERÍSTICAS PRINCIPAIS:
+
+  ✓ 100% JavaScript/Node.js (sem C++, sem compilação)
+  ✓ Apenas VTK WASM (não usa vtk.js)
+  ✓ Modo procedural (esfera) e modo arquivo (PLY)
+  ✓ Pipeline completo de filtros VTK
+  ✓ Função vtkPolyDataToPotree() para extração de dados
+  ✓ Exportação VTP, PLY e JSON
+  ✓ Processamento em lote de múltiplos arquivos
+  ✓ Bem documentado e fácil de estender
+
+
+CUSTOMIZAÇÃO:
+
+  Edite o objeto CONFIG em vtk-pipeline-to-potree.mjs:
+
+    const CONFIG = {
+      mode: 'PROCEDURAL',          // ou 'PLY_FILE'
+
+      procedural: {
+        resolution: 32,            // Resolução da esfera
+        radius: 1.0                // Raio
+      },
+
+      plyFile: {
+        inputPath: 'input.ply',    // Seu arquivo PLY
+        virtualPath: '/input.ply'
+      },
+
+      filters: {
+        enableClean: true,
+        enableSmooth: true,
+        enableNormals: true,
+        smoothIterations: 20,
+        smoothRelaxationFactor: 0.1
+      },
+
+      output: {
+        vtpFile: 'output.vtp',
+        plyFile: 'output.ply',
+        enablePLY: true
+      }
+    };
+
+
+EXEMPLO DE USO DOS DADOS EXTRAÍDOS:
+
+  const potreeData = vtkPolyDataToPotree(polyData);
+
+  // Acessar pontos
+  for (let i = 0; i < potreeData.metadata.numPoints; i++) {
+    const x = potreeData.points[i * 3 + 0];
+    const y = potreeData.points[i * 3 + 1];
+    const z = potreeData.points[i * 3 + 2];
+
+    // Cores (se existirem)
+    if (potreeData.colors) {
+      const r = potreeData.colors[i * 3 + 0];
+      const g = potreeData.colors[i * 3 + 1];
+      const b = potreeData.colors[i * 3 + 2];
+    }
+
+    // Normais (se existirem)
+    if (potreeData.normals) {
+      const nx = potreeData.normals[i * 3 + 0];
+      const ny = potreeData.normals[i * 3 + 1];
+      const nz = potreeData.normals[i * 3 + 2];
+    }
+  }
+
+
+TROUBLESHOOTING:
+
+  "Cannot find module vtkWebAssembly.mjs"
+    → Verifique se vtkWebAssembly.mjs e .wasm estão no diretório
+
+  "Node version too old"
+    → Instale Node.js v16 ou superior
+
+  Testes falhando
+    → Execute: npm test
+    → Veja mensagens de erro específicas
+
+  Arquivo PLY não encontrado
+    → Verifique CONFIG.plyFile.inputPath
+    → Use caminho absoluto se necessário
+
+  Sem cores no resultado
+    → Use npm run colors (cores procedurais)
+    → Ou arquivo PLY que já tenha cores
+
+
+REQUISITOS:
+
+  Obrigatórios:
+    - Node.js >= 16
+    - vtkWebAssembly.mjs (presente)
+    - vtkWebAssembly.wasm (presente)
+
+  Opcionais:
+    - ParaView (visualização de VTP)
+    - CloudCompare (visualização de PLY)
+    - PotreeConverter (conversão para Potree)
+
+
+SUPORTE E DOCUMENTAÇÃO:
+
+  Para instruções detalhadas, consulte:
+    • README-PIPELINE.md    - Documentação técnica completa
+    • INICIO-RAPIDO.md      - Guia rápido
+    • INDEX.md              - Índice de scripts
+
+  Todos os scripts têm comentários detalhados no código.
+
+
+FLUXO DE TRABALHO TÍPICO:
+
+  1. $ npm test                     # Verificar setup
+  2. $ npm run pipeline             # Gerar geometria
+  3. $ paraview output.vtp          # Visualizar
+  4. $ npm run json                 # Exportar para JSON
+  5. $ PotreeConverter output.ply   # Converter para Potree
+
+
+EXTENSÕES FUTURAS:
+
+  - Adicionar suporte para outros formatos de entrada (OBJ, STL)
+  - Implementar mais filtros VTK (decimação, subdivisão)
+  - Criar conversão direta para formato Potree octree
+  - Adicionar geração de LOD (Level of Detail)
+  - Suporte para atributos customizados
+
+
+CRÉDITOS:
+
+  - VTK WebAssembly: https://vtk.org
+  - Potree: https://github.com/potree/potree
+  - Three.js (viewer): https://threejs.org
+
+
+VERSÃO: 1.0.0
+DATA: 2025-12-31
+
+================================================================================
+  BOA SORTE COM SEU PROJETO POTREE!
+================================================================================

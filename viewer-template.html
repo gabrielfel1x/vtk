@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VTK WASM Point Cloud Viewer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: #1a1a1a;
+        }
+
+        #container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            max-width: 300px;
+            z-index: 100;
+        }
+
+        #info h3 {
+            margin: 0 0 10px 0;
+            color: #4CAF50;
+        }
+
+        #info .stat {
+            margin: 5px 0;
+        }
+
+        #info .label {
+            color: #888;
+            display: inline-block;
+            width: 120px;
+        }
+
+        #fileInput {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+        }
+
+        #fileInput input {
+            display: none;
+        }
+
+        #fileInput label {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            display: inline-block;
+        }
+
+        #fileInput label:hover {
+            background: #45a049;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+            z-index: 200;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #4CAF50;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+
+    <div id="info">
+        <h3>📊 Visualizador VTK WASM</h3>
+        <div class="stat"><span class="label">Arquivo:</span> <span id="fileName">-</span></div>
+        <div class="stat"><span class="label">Pontos:</span> <span id="numPoints">-</span></div>
+        <div class="stat"><span class="label">Cores:</span> <span id="hasColors">-</span></div>
+        <div class="stat"><span class="label">Normais:</span> <span id="hasNormals">-</span></div>
+        <hr style="border-color: #333; margin: 10px 0;">
+        <div style="font-size: 12px; color: #666;">
+            🖱️ Clique + Arraste: Rotacionar<br>
+            🖱️ Scroll: Zoom<br>
+            🖱️ Botão Direito: Pan
+        </div>
+    </div>
+
+    <div id="fileInput">
+        <input type="file" id="jsonFile" accept=".json">
+        <label for="jsonFile">📁 Carregar JSON</label>
+    </div>
+
+    <div id="loading">
+        <div class="spinner"></div>
+        <div>Carregando dados...</div>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ====================================================================
+        // SETUP SCENE
+        // ====================================================================
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
+
+        const camera = new THREE.PerspectiveCamera(
+            75,
+            window.innerWidth / window.innerHeight,
+            0.1,
+            10000
+        );
+        camera.position.set(20, 20, 20);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        // Grid
+        const gridHelper = new THREE.GridHelper(100, 100, 0x444444, 0x222222);
+        scene.add(gridHelper);
+
+        // Axes
+        const axesHelper = new THREE.AxesHelper(10);
+        scene.add(axesHelper);
+
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.4);
+        directionalLight.position.set(10, 10, 10);
+        scene.add(directionalLight);
+
+        // ====================================================================
+        // LOAD POINT CLOUD
+        // ====================================================================
+
+        let pointCloud = null;
+
+        function loadPointCloudFromJSON(jsonData) {
+            // Remove ponto de nuvem anterior
+            if (pointCloud) {
+                scene.remove(pointCloud);
+                pointCloud.geometry.dispose();
+                pointCloud.material.dispose();
+            }
+
+            const loading = document.getElementById('loading');
+            loading.style.display = 'block';
+
+            setTimeout(() => {
+                try {
+                    // Detectar formato
+                    let positions, colors;
+                    let numPoints;
+
+                    if (jsonData.coordinates) {
+                        // Formato potree-format.json
+                        positions = new Float32Array(jsonData.coordinates);
+                        colors = jsonData.colors ? new Uint8Array(jsonData.colors) : null;
+                        numPoints = jsonData.numPoints;
+                    } else if (jsonData.points && jsonData.points.data) {
+                        // Formato vtk-data-full.json
+                        const pointsData = jsonData.points.data;
+                        numPoints = pointsData.length;
+
+                        positions = new Float32Array(numPoints * 3);
+                        colors = new Uint8Array(numPoints * 3);
+
+                        for (let i = 0; i < numPoints; i++) {
+                            positions[i * 3 + 0] = pointsData[i].x;
+                            positions[i * 3 + 1] = pointsData[i].y;
+                            positions[i * 3 + 2] = pointsData[i].z;
+
+                            // Cor padrão ou baseada em altura
+                            colors[i * 3 + 0] = 255;
+                            colors[i * 3 + 1] = 255;
+                            colors[i * 3 + 2] = 255;
+                        }
+
+                        // Tentar encontrar cores
+                        const rgbArray = jsonData.pointData?.arrays?.find(a => a.name === 'RGB');
+                        if (rgbArray && rgbArray.data) {
+                            for (let i = 0; i < Math.min(numPoints, rgbArray.data.length); i++) {
+                                const color = rgbArray.data[i];
+                                colors[i * 3 + 0] = color.x || 255;
+                                colors[i * 3 + 1] = color.y || 255;
+                                colors[i * 3 + 2] = color.z || 255;
+                            }
+                        }
+                    } else {
+                        throw new Error('Formato JSON não reconhecido');
+                    }
+
+                    // Criar geometria
+                    const geometry = new THREE.BufferGeometry();
+                    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+                    if (colors) {
+                        // Normalizar cores (0-1)
+                        const normalizedColors = new Float32Array(colors.length);
+                        for (let i = 0; i < colors.length; i++) {
+                            normalizedColors[i] = colors[i] / 255.0;
+                        }
+                        geometry.setAttribute('color', new THREE.BufferAttribute(normalizedColors, 3));
+                    }
+
+                    // Material
+                    const material = new THREE.PointsMaterial({
+                        size: 0.1,
+                        vertexColors: colors ? true : false,
+                        color: colors ? 0xffffff : 0x00ff00
+                    });
+
+                    // Criar ponto de nuvem
+                    pointCloud = new THREE.Points(geometry, material);
+                    scene.add(pointCloud);
+
+                    // Centralizar câmera
+                    const box = new THREE.Box3().setFromObject(pointCloud);
+                    const center = box.getCenter(new THREE.Vector3());
+                    const size = box.getSize(new THREE.Vector3());
+
+                    controls.target.copy(center);
+                    camera.position.copy(center);
+                    camera.position.x += size.x * 1.5;
+                    camera.position.y += size.y * 1.5;
+                    camera.position.z += size.z * 1.5;
+                    camera.lookAt(center);
+
+                    // Atualizar info
+                    document.getElementById('numPoints').textContent = numPoints.toLocaleString();
+                    document.getElementById('hasColors').textContent = colors ? 'Sim' : 'Não';
+                    document.getElementById('hasNormals').textContent =
+                        jsonData.normals || jsonData.metadata?.hasNormals ? 'Sim' : 'Não';
+
+                    loading.style.display = 'none';
+
+                } catch (error) {
+                    console.error('Erro ao carregar ponto de nuvem:', error);
+                    alert('Erro ao carregar arquivo JSON: ' + error.message);
+                    loading.style.display = 'none';
+                }
+            }, 100);
+        }
+
+        // ====================================================================
+        // FILE INPUT
+        // ====================================================================
+
+        document.getElementById('jsonFile').addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            document.getElementById('fileName').textContent = file.name;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const jsonData = JSON.parse(e.target.result);
+                    loadPointCloudFromJSON(jsonData);
+                } catch (error) {
+                    alert('Erro ao ler arquivo JSON: ' + error.message);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // ====================================================================
+        // ANIMATION LOOP
+        // ====================================================================
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // ====================================================================
+        // RESIZE HANDLER
+        // ====================================================================
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ====================================================================
+        // DEMO: Carregar dados de exemplo (se disponível)
+        // ====================================================================
+
+        // Descomentar para carregar automaticamente potree-format.json
+        /*
+        fetch('potree-format.json')
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('fileName').textContent = 'potree-format.json';
+                loadPointCloudFromJSON(data);
+            })
+            .catch(error => {
+                console.log('Arquivo de exemplo não encontrado. Use o botão para carregar um arquivo.');
+            });
+        */
+    </script>
+</body>
+</html>

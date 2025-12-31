@@ -1,0 +1,27 @@
+{
+  "name": "vtk-wasm-potree-pipeline",
+  "version": "1.0.0",
+  "description": "Pipeline VTK WebAssembly para preparação de dados Potree",
+  "type": "module",
+  "scripts": {
+    "test": "node test-vtk-setup.mjs",
+    "pipeline": "node vtk-pipeline-to-potree.mjs",
+    "colors": "node vtk-pipeline-with-colors.mjs",
+    "json": "node vtk-to-json.mjs",
+    "batch": "node batch-process.mjs",
+    "clean": "rm -f output.vtp output.ply colored-sphere.vtp colored-sphere.ply vtk-data-*.json potree-format.json && rm -rf processed"
+  },
+  "keywords": [
+    "vtk",
+    "webassembly",
+    "potree",
+    "point-cloud",
+    "3d",
+    "mesh-processing"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16.0.0"
+  }
+}
